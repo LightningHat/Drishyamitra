@@ -40,7 +40,7 @@ Users often struggle to:
 
 ## Backend
 
-* Python (Flask)
+* Python 3.11 (Flask)
 * SQLAlchemy ORM
 * DeepFace AI Models
 * NumPy
@@ -56,7 +56,7 @@ Users often struggle to:
 ## APIs & Services
 
 * Groq API (Chatbot)
-* Gmail API (Email delivery)
+* Gmail SMTP (Email delivery)
 * WhatsApp Web API (Messaging)
 
 ## Deployment
@@ -192,7 +192,7 @@ Frontend communicates using **Axios HTTP requests**.
 
 ## Database Layer
 
-Database: **SQLite**
+Database: **SQLite** for local development, **PostgreSQL** with Docker
 
 Managed using **SQLAlchemy ORM**
 
@@ -211,7 +211,7 @@ Database migrations handled via **Alembic**.
 ## External Services
 
 * Groq API → Chatbot AI
-* Gmail API → Email delivery
+* Gmail SMTP (App Password) → Email delivery
 * WhatsApp Web API → Messaging
 
 ---
@@ -229,169 +229,158 @@ Database migrations handled via **Alembic**.
 
 ---
 
-# Installation
+# Getting Started
 
-## Prerequisites
+## Option A: Docker (full stack)
 
-* Python 3.8+
-* Node.js 16+
-* Docker
-* Git
+Requires Docker with Compose v2.24 or newer.
 
-Hardware:
-
-* Intel i5 or equivalent
-* 8GB RAM
-* 10GB free storage
-
----
-
-# Environment Setup
-
-Create Python virtual environment
-
-```
-python -m venv venv
+```bash
+git clone https://github.com/LightningHat/Drishyamitra
+cd Drishyamitra
+cp .env.example .env          # then fill in the values you need (all optional)
+docker compose up --build
 ```
 
-Install backend dependencies
+Open **http://localhost** and create an account.
 
-```
+This starts PostgreSQL, Redis, the Flask API (gunicorn), a Celery worker for face processing, the WhatsApp service and the React app behind nginx (which proxies `/api` to the backend). DeepFace model weights (~600 MB) download on the first upload and are cached in a Docker volume.
+
+To enable WhatsApp, run `docker compose logs -f whatsapp` once and scan the QR code with WhatsApp (Settings → Linked devices).
+
+## Option B: Local development
+
+Prerequisites: Python **3.11** (TensorFlow 2.15 does not support 3.12+), Node.js 18+.
+
+**Backend** (http://localhost:5000):
+
+```bash
+cd backend
+python3.11 -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env              # optional: Groq / Gmail keys
+python download_models.py         # optional: pre-download the AI models
+python app.py
 ```
 
-Install frontend dependencies
+Locally the backend uses SQLite (`backend/data/drishyamitra.db`) and processes photos in a background thread, so Redis and Celery are not needed. The schema is created automatically on first start; later schema changes are applied automatically through Alembic migrations.
 
-```
+**Frontend** (http://localhost:3000):
+
+```bash
+cd frontend
 npm install
+npm start
 ```
+
+**WhatsApp service** (optional, http://localhost:3001):
+
+```bash
+cd whatsapp_service
+npm install
+npm start                         # scan the QR code printed in the terminal
+```
+
+Quick check of the AI pipeline on its own: `python backend/test_ai.py path/to/photo.jpg`.
 
 ---
 
-# Environment Variables
+# Configuration
 
-Create a `.env` file
+Backend settings come from environment variables (`backend/.env` locally, `.env` next to `docker-compose.yml` for Docker). Everything is optional; features that need a missing key are reported in the UI.
 
-```
-GROQ_API_KEY=xxxx
-GMAIL_API_KEY=xxxx
-DATABASE_URL=sqlite:///database.db
-```
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `SECRET_KEY`, `JWT_SECRET_KEY` | Signing keys: **change them in production** | dev values |
+| `DATABASE_URL` | SQLAlchemy URL (PostgreSQL in Docker) | SQLite in `backend/data/` |
+| `GROQ_API_KEY` | Groq LLM for the assistant ([console.groq.com](https://console.groq.com)); without it a built-in rule-based parser is used | – |
+| `GROQ_MODEL` | Groq model | `llama-3.3-70b-versatile` |
+| `GMAIL_EMAIL`, `GMAIL_PASSWORD` | Gmail address and an **App Password** (Google Account → Security → App passwords) for email delivery | – |
+| `WHATSAPP_SERVICE_URL` | Where the WhatsApp microservice runs | `http://localhost:3001` |
+| `DEFAULT_COUNTRY_CODE` | Prefix added to 10-digit phone numbers | `91` |
+| `USE_CELERY`, `REDIS_URL` | Use Celery + Redis instead of the in-process thread | `false` |
+| `FACE_MATCH_THRESHOLD` | Cosine similarity needed to treat two faces as the same person | `0.70` |
+| `FACE_MIN_CONFIDENCE` | Minimum detector confidence for a face | `0.90` |
+| `FACE_MODEL`, `FACE_DETECTOR` | DeepFace model / detector | `Facenet512` / `retinaface` |
+| `MAX_UPLOAD_MB` | Upload size limit per request | `32` |
+
+---
+
+# How to Use
+
+1. **Upload** photos in the Gallery (button or drag & drop). Faces are detected in the background; the gallery updates when processing finishes.
+2. **Name faces**: open a photo and type a name under each detected face. Drishyamitra then labels every similar face in your library automatically, and recognises that person in future uploads.
+3. **People**: each person gets a page with all their photos. Add their email or WhatsApp number there so you can say "send Priya her photos".
+4. **Search**: filter the gallery by person, year, tag or "unnamed faces", or ask the **AI Assistant**:
+   * `Who is in my photos?`
+   * `Show me photos of Priya from Diwali 2022`
+   * `Find photos of Rohan and Priya`
+   * `Send Rohan's photos to rohan@example.com`
+   * `Share photos of Priya on WhatsApp 9876543210`
+
+   Sharing from the assistant always asks you to confirm before anything is sent. Voice input works in Chrome and Edge.
+5. **Share** photos by email or WhatsApp from the gallery (Select → Share), a photo, a person page or the assistant. Every attempt, successful or not, appears in **History**.
 
 ---
 
 # Project Structure
 
 ```
-project_root/
-
 backend/
-frontend/
-whatsapp_service/
-docker-compose.yml
-README.md
-.gitignore
-```
-
-Main components:
-
-* **backend/** → Flask APIs and AI modules
-* **frontend/** → React web application
-* **whatsapp_service/** → Node.js WhatsApp messaging service
-
----
-
-# Backend Structure
-
-```
-backend/
- ├── app.py
- ├── config.py
- ├── models/
- ├── routes/
+ ├── app.py                 Flask app factory, error handlers, automatic DB setup
+ ├── config.py              Settings (environment variables)
+ ├── tasks.py               Celery worker entry point
+ ├── models/                User, Photo, Face, Person, DeliveryHistory
+ ├── routes/                auth, photos, faces, people, chat, delivery
  ├── services/
- ├── migrations/
- ├── tasks.py
- ├── test_ai.py
-```
-
-### Models
-
-* user.py
-* photo.py
-* face.py
-* person.py
-* delivery.py
-
-### Routes
-
-* auth_routes.py
-* photo_routes.py
-* face_routes.py
-* chat_routes.py
-* delivery_routes.py
-
-### Services
-
-* ai_service.py
-* recognition_service.py
-* chatbot_service.py
-* email_service.py
-* whatsapp_service.py
-
----
-
-# Frontend Structure
-
-```
+ │    ├── ai_service.py           DeepFace: RetinaFace detection + Facenet512 embeddings + attributes
+ │    ├── recognition_service.py  Matching against labeled faces, label propagation
+ │    ├── processing_service.py   Background processing (thread or Celery)
+ │    ├── search_service.py       Photo search by people / year / tags
+ │    ├── chatbot_service.py      Groq intent parsing with a rule-based fallback
+ │    ├── email_service.py        Gmail SMTP delivery
+ │    ├── whatsapp_service.py     Client for the WhatsApp microservice
+ │    └── image_utils.py          EXIF rotation and dates, face thumbnails
+ ├── migrations/            Alembic migrations
+ └── tests/                 pytest suite (DeepFace is stubbed, so it runs in seconds)
 frontend/src/
- ├── components/
- ├── pages/
- ├── hooks/
- ├── Context/
- ├── utils/
+ ├── pages/                 Home, Auth, Gallery, People, PersonDetail, Chatbot, History
+ ├── components/            Layout, PhotoGrid, PhotoModal, ShareDialog, ChatAssistant, chat UI
+ ├── hooks/                 useChat, useVoiceInput
+ ├── Context/AppContext.js  Auth state
+ └── utils/                 API client (token refresh), config
+whatsapp_service/           Node.js + whatsapp-web.js microservice
+docker-compose.yml          Full stack: postgres, redis, backend, worker, whatsapp, frontend (nginx)
 ```
 
-Main pages:
+## API overview
 
-* Home
-* Authentication
-* Gallery
+All endpoints except register/login/health need `Authorization: Bearer <token>`.
 
-Key components:
-
-* ChatAssistant
-* PhotoModal
-* Layout
-
----
-
-# WhatsApp Microservice
-
-Node.js service used for sending messages and images through **WhatsApp Web API**.
-
-```
-whatsapp_service/
- ├── index.js
- ├── package.json
- ├── .wwebjs_cache/
-```
+| Method & path | Description |
+| --- | --- |
+| `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/refresh`, `GET /api/auth/me` | Accounts and JWT tokens |
+| `GET /api/photos?person=&name=&year=&q=&unlabeled=1` | List / search photos |
+| `POST /api/photos/upload` | Upload one or more photos (`files`, optional `tags`) |
+| `GET/PATCH/DELETE /api/photos/<id>`, `GET /api/photos/<id>/file`, `POST /api/photos/<id>/reprocess` | Photo details, tags, file, re-run AI |
+| `GET /api/photos/stats` | Counts for the dashboard |
+| `POST/DELETE /api/faces/<id>/label`, `DELETE /api/faces/<id>`, `GET /api/faces/<id>/thumbnail`, `GET /api/faces/unlabeled` | Name / unname / remove faces |
+| `GET /api/people`, `GET/PATCH/DELETE /api/people/<id>` | People, contact details, rename and merge |
+| `POST /api/chat/ask` | Natural-language assistant |
+| `POST /api/delivery/email`, `POST /api/delivery/whatsapp`, `GET /api/delivery/history`, `GET /api/delivery/status` | Sharing and delivery log |
+| `GET /api/health` | Service status |
 
 ---
 
 # Testing
 
-## Test Cases
+```bash
+cd backend && pytest                      # API and unit tests
+cd frontend && CI=true npm test           # React tests
+```
 
-| Test | Description       | Result |
-| ---- | ----------------- | ------ |
-| TC01 | Photo Upload API  | Pass   |
-| TC02 | Face Detection    | Pass   |
-| TC03 | Face Recognition  | Pass   |
-| TC04 | Chat Assistant    | Pass   |
-| TC05 | Email Delivery    | Pass   |
-| TC06 | WhatsApp Delivery | Pass   |
-| TC07 | Authentication    | Pass   |
+The backend suite covers authentication, upload and background processing, automatic recognition and label propagation, user isolation, people management, the assistant's search and share intents, and email/WhatsApp delivery and history.
 
 ---
 
@@ -403,43 +392,6 @@ whatsapp_service/
 | Face Recognition | 1–3 seconds |
 | Chat Query       | < 1 second  |
 | Photo Delivery   | 2–5 seconds |
-
----
-
-# Deployment
-
-Clone repository
-
-```
-git clone https://github.com/LightningHat/Drishyamitra
-cd Drishyamitra
-```
-
-Build containers
-
-```
-docker-compose build
-```
-
-Start services
-
-```
-docker-compose up
-```
-
-Access application
-
-Frontend
-
-```
-http://localhost:3000
-```
-
-Backend
-
-```
-http://localhost:5000
-```
 
 ---
 

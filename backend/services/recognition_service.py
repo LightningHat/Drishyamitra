@@ -1,31 +1,88 @@
+import logging
+
+import numpy as np
+from flask import current_app, has_app_context
+
+from models.db import db
 from models.face import Face
 from models.person import Person
-from services.ai_service import calculate_similarity
-import logging
+from models.photo import Photo
 
 logger = logging.getLogger(__name__)
 
-def identify_face(new_embedding, user_id, threshold=0.4):
+
+def _threshold(threshold):
+    if threshold is not None:
+        return threshold
+    if has_app_context():
+        return current_app.config.get("FACE_MATCH_THRESHOLD", 0.70)
+    return 0.70
+
+
+def _normalize(matrix):
+    norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+    norms[norms == 0] = 1
+    return matrix / norms
+
+
+def identify_face(new_embedding, user_id, threshold=None):
+    """Match an embedding against this user's labeled faces.
+
+    Returns (Person, score) for the best match above the threshold, else (None, best_score).
     """
-    Matches a new embedding against existing faces in the database for a specific user.
-    Returns Person object if matched, else None.
+    threshold = _threshold(threshold)
+    known = (
+        Face.query.join(Person, Face.person_id == Person.id)
+        .filter(Person.user_id == int(user_id))
+        .all()
+    )
+    if not known:
+        return None, 0.0
+
+    matrix = _normalize(np.asarray([f.embedding for f in known], dtype=float))
+    query = np.asarray(new_embedding, dtype=float)
+    norm = np.linalg.norm(query)
+    if norm == 0:
+        return None, 0.0
+    scores = matrix @ (query / norm)
+    best = int(np.argmax(scores))
+    best_score = float(scores[best])
+
+    if best_score >= threshold:
+        person = known[best].identity
+        logger.info("Match found: %s (score %.2f)", person.name, best_score)
+        return person, best_score
+    return None, best_score
+
+
+def propagate_label(person, threshold=None):
+    """After a face is labeled, auto-assign that person to similar unlabeled faces of the same user.
+
+    Returns the number of faces newly assigned.
     """
-    # 1. Fetch all known faces for this user from the database
-    # (In a real production app, we would use a Vector DB like Pinecone here)
-    known_faces = Face.query.join(Person).filter(Person.user_id == user_id).all()
-    
-    best_match = None
-    highest_score = 0
+    threshold = _threshold(threshold)
+    references = [f.embedding for f in person.faces]
+    if not references:
+        return 0
+    ref = _normalize(np.asarray(references, dtype=float))
 
-    for face in known_faces:
-        score = calculate_similarity(new_embedding, face.embedding)
-        if score > threshold and score > highest_score:
-            highest_score = score
-            best_match = face.identity # The 'Person' linked to this face
-
-    if best_match:
-        logger.info(f"✅ Match Found: {best_match.name} (Score: {highest_score:.2f})")
-    else:
-        logger.info("👤 No match found. This is a new individual.")
-
-    return best_match
+    unlabeled = (
+        Face.query.join(Photo, Face.photo_id == Photo.id)
+        .filter(Photo.user_id == person.user_id, Face.person_id.is_(None))
+        .all()
+    )
+    assigned = 0
+    for face in unlabeled:
+        vec = np.asarray(face.embedding, dtype=float)
+        norm = np.linalg.norm(vec)
+        if norm == 0:
+            continue
+        score = float(np.max(ref @ (vec / norm)))
+        if score >= threshold:
+            face.person_id = person.id
+            face.match_score = score
+            assigned += 1
+    if assigned:
+        db.session.commit()
+        logger.info("Auto-labeled %d face(s) as %s", assigned, person.name)
+    return assigned

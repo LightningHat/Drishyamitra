@@ -1,51 +1,71 @@
-version: '3.8'
-
+# Full stack: docker compose up --build   ->  http://localhost
+# WhatsApp: run `docker compose logs -f whatsapp` once and scan the QR code.
 services:
   db:
     image: postgres:15-alpine
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
+      POSTGRES_USER: ${POSTGRES_USER:-drishyamitra}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-drishyamitra}
       POSTGRES_DB: drishyamitra
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    networks:
-      - drishyamitra_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-drishyamitra} -d drishyamitra"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
 
   redis:
-    image: redis:alpine
-    networks:
-      - drishyamitra_net
+    image: redis:7-alpine
+    restart: unless-stopped
 
   backend:
     build: ./backend
-    environment:
-      DATABASE_URL: postgresql://user:password@db:5432/drishyamitra
+    env_file:
+      - path: .env
+        required: false
+    environment: &backend_env
+      DATABASE_URL: postgresql://${POSTGRES_USER:-drishyamitra}:${POSTGRES_PASSWORD:-drishyamitra}@db:5432/drishyamitra
       REDIS_URL: redis://redis:6379/0
-      JWT_SECRET_KEY: ${JWT_SECRET_KEY}
-      GROQ_API_KEY: ${GROQ_API_KEY}
+      USE_CELERY: "true"
+      UPLOAD_FOLDER: /app/data/uploads
+      WHATSAPP_SERVICE_URL: http://whatsapp:3001
+      SECRET_KEY: ${SECRET_KEY:-change-me}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-too}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GMAIL_EMAIL: ${GMAIL_EMAIL:-}
+      GMAIL_PASSWORD: ${GMAIL_PASSWORD:-}
     volumes:
       - photo_storage:/app/data/uploads
-      - deepface_weights:/root/.deepface/weights
+      - deepface_weights:/root/.deepface
     depends_on:
-      - db
-      - redis
-    networks:
-      - drishyamitra_net
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    restart: unless-stopped
 
   celery_worker:
     build: ./backend
-    command: celery -A tasks worker --loglevel=info
-    environment:
-      DATABASE_URL: postgresql://user:password@db:5432/drishyamitra
-      REDIS_URL: redis://redis:6379/0
+    command: celery -A tasks worker --loglevel=info --concurrency=1
+    env_file:
+      - path: .env
+        required: false
+    environment: *backend_env
     volumes:
       - photo_storage:/app/data/uploads
-      - deepface_weights:/root/.deepface/weights
+      - deepface_weights:/root/.deepface
     depends_on:
+      - backend
       - redis
-    networks:
-      - drishyamitra_net
+    restart: unless-stopped
+
+  whatsapp:
+    build: ./whatsapp_service
+    volumes:
+      - whatsapp_session:/app/session
+    restart: unless-stopped
 
   frontend:
     build: ./frontend
@@ -53,14 +73,10 @@ services:
       - "80:80"
     depends_on:
       - backend
-    networks:
-      - drishyamitra_net
-
-networks:
-  drishyamitra_net:
-    driver: bridge
+    restart: unless-stopped
 
 volumes:
   postgres_data:
   photo_storage:
   deepface_weights:
+  whatsapp_session:

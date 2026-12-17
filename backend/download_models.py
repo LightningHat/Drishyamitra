@@ -1,29 +1,28 @@
-from deepface import DeepFace
+"""Pre-download every model the pipeline uses, so the first upload is not slow.
+
+Usage: python download_models.py
+"""
 import numpy as np
+from deepface import DeepFace
 
-def final_fix():
-    print("--- 🛠️ Drishyamitra Final AI Polish ---")
-    
-    # 1. Finishing the Attributes (Age, Gender, Emotion)
-    # This will resume/restart the 539MB download that failed at 64%
-    print("\n[1/2] Finishing Age/Gender/Emotion models...")
-    try:
-        dummy_img = np.zeros((224, 224, 3), dtype=np.uint8)
-        DeepFace.analyze(dummy_img, actions=['age', 'gender', 'emotion'], enforce_detection=False)
-        print("✅ Attribute models are now 100% complete.")
-    except Exception as e:
-        print(f"Still having trouble with attributes: {e}")
+from config import Config
 
-    # 2. Loading RetinaFace (The Project's Required Detector)
-    print("\n[2/2] Loading RetinaFace Detector...")
-    try:
-        # This forces the download of the RetinaFace weights (~30MB)
-        DeepFace.represent(dummy_img, detector_backend='retinaface', enforce_detection=False)
-        print("✅ RetinaFace Detector is ready.")
-    except Exception as e:
-        print(f"RetinaFace error: {e}")
 
-    print("\n✨ ALL SYSTEMS GO!")
+def main():
+    print("--- Drishyamitra: downloading AI models ---")
+    dummy = np.zeros((224, 224, 3), dtype=np.uint8)
+
+    print(f"[1/3] Face recognition model ({Config.FACE_MODEL})...")
+    DeepFace.build_model(Config.FACE_MODEL)
+
+    print(f"[2/3] Face detector ({Config.FACE_DETECTOR})...")
+    DeepFace.represent(dummy, model_name=Config.FACE_MODEL, detector_backend=Config.FACE_DETECTOR, enforce_detection=False)
+
+    print("[3/3] Age / gender / emotion models...")
+    DeepFace.analyze(dummy, actions=["age", "gender", "emotion"], detector_backend="skip", enforce_detection=False, silent=True)
+
+    print("All models ready.")
+
 
 if __name__ == "__main__":
-    final_fix()
+    main()

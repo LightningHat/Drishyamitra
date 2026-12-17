@@ -1,23 +1,26 @@
 from functools import wraps
-from flask_jwt_extended import get_jwt, verify_jwt_in_request
+
 from flask import jsonify
+from flask_jwt_extended import get_jwt, get_jwt_identity, verify_jwt_in_request
+
+
+def current_user_id():
+    """JWT identity is stored as a string; the database uses integers."""
+    return int(get_jwt_identity())
+
 
 def role_required(required_role):
-    """
-    Decorator to restrict access to users with a specific role.
-    Usage: @role_required('admin')
-    """
+    """Restrict a view to a role (admins always pass). Usage: @role_required('photographer')"""
+
     def wrapper(fn):
         @wraps(fn)
         def decorator(*args, **kwargs):
-            # Ensure a valid JWT is present
             verify_jwt_in_request()
-            # Extract claims from the token
-            claims = get_jwt()
-            
-            if claims.get("role") == required_role or claims.get("role") == "admin":
+            role = get_jwt().get("role")
+            if role in (required_role, "admin"):
                 return fn(*args, **kwargs)
-            else:
-                return jsonify({"error": f"Access forbidden: {required_role} role required"}), 403
+            return jsonify({"error": f"Access forbidden: {required_role} role required"}), 403
+
         return decorator
+
     return wrapper
