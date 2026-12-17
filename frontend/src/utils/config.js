@@ -1,12 +1,14 @@
 /**
- * Configuration Manager
- * Dynamically loads environment variables based on the current environment.
- * For Create React App, we use process.env.
+ * Runtime configuration.
+ * REACT_APP_API_URL overrides the backend URL. In a production build served by nginx
+ * (docker-compose) the API is proxied on the same origin, so the default is ''.
  */
+const defaultApi = process.env.NODE_ENV === 'production' ? '' : 'http://localhost:5000';
+
 const config = {
-    apiUrl: process.env.REACT_APP_API_URL || 'http://localhost:5000',
+    apiUrl: (process.env.REACT_APP_API_URL ?? defaultApi).replace(/\/$/, ''),
     appTitle: 'Drishyamitra AI',
-    environment: process.env.NODE_ENV || 'development'
+    environment: process.env.NODE_ENV || 'development',
 };
 
 export default config;

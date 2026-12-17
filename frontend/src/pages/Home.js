@@ -30,8 +30,8 @@ const Home = () => {
 
                 <div className="grid md:grid-cols-3 gap-8 mt-24">
                     <FeatureCard icon={<Zap className="text-amber-500" />} title="Facial Recognition" desc="Powered by Facenet512 and RetinaFace for extreme accuracy." />
-                    <FeatureCard icon={<Shield className="text-green-500" />} title="Secure Delivery" desc="Automated photo sharing via WhatsApp and Gmail API." />
-                    <FeatureCard icon={<Camera className="text-indigo-500" />} title="Smart Folders" desc="AI automatically categorizes your digital chaos." />
+                    <FeatureCard icon={<Shield className="text-green-500" />} title="Secure Delivery" desc="Send photos to anyone via WhatsApp or Gmail in one click." />
+                    <FeatureCard icon={<Camera className="text-indigo-500" />} title="Smart Folders" desc="Photos are grouped by person automatically, and you can search them by chatting." />
                 </div>
             </main>
         </div>

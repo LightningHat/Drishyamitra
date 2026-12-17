@@ -1,18 +1,32 @@
-from services.ai_service import process_new_photo
+"""Manual smoke test for the DeepFace pipeline.
+
+Usage:  python test_ai.py path/to/photo.jpg
+The first run downloads model weights (~600MB) into ~/.deepface.
+"""
 import os
+import sys
 
-# Put any image file (jpg or png) in your backend folder and rename it to 'test.jpg'
-# Or just use an absolute path to any photo on your computer
-test_image = "test.jpg" 
+from services.ai_service import process_image_pipeline
 
-if not os.path.exists(test_image):
-    print(f"Please put a file named {test_image} in this folder to run the test!")
-else:
-    print("AI is starting. If this is the first time, it will download ~500MB of data. Please wait...")
-    data = process_new_photo(test_image)
-    if data:
-        print("✅ AI Setup Successful!")
-        print(f"Detected Age: {data['analysis'][0]['age']}")
-        print(f"Dominant Emotion: {data['analysis'][0]['dominant_emotion']}")
-    else:
-        print("❌ AI Setup Failed. Check terminal errors.")
+DEFAULT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "samples", "test.png")
+
+
+def main():
+    image = sys.argv[1] if len(sys.argv) > 1 else DEFAULT
+    if not os.path.exists(image):
+        print(f"Image not found: {image}\nUsage: python test_ai.py path/to/photo.jpg")
+        sys.exit(1)
+    print("Running DeepFace (RetinaFace + Facenet512). First run downloads model weights, please wait...")
+    faces = process_image_pipeline(image)
+    print(f"Detected {len(faces)} face(s)")
+    for i, face in enumerate(faces, 1):
+        print(
+            f"  #{i}: box={face['facial_area']} confidence={face['confidence']:.3f} "
+            f"age={face['age']} gender={face['gender']} emotion={face['emotion']} "
+            f"embedding_dims={len(face['embedding'])}"
+        )
+    print("AI setup successful!" if faces else "Pipeline ran, but no face was found in this image.")
+
+
+if __name__ == "__main__":
+    main()
